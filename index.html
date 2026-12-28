@@ -1,4 +1,199 @@
-# forest-monkeys
-game ia
-[forest-monkeys-main.zip](https://github.com/user-attachments/files/36937560/forest-monkeys-main.zip)
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forest Monkeys — Web Prototype</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101a16;font-family:system-ui,Segoe UI,sans-serif}
+#game{display:block;width:100%;height:100%;outline:none}
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff}
+.panel{position:absolute;background:#10251dcc;border:1px solid #ffffff30;border-radius:14px;padding:12px 15px;backdrop-filter:blur(8px);box-shadow:0 8px 30px #0005}
+#info{left:16px;top:16px;max-width:310px;font-size:13px;line-height:1.45}
+#stats{right:16px;top:16px;text-align:right;font-size:12px}
+#help{left:16px;bottom:16px;font-size:12px;line-height:1.6}
+#crosshair{position:absolute;left:50%;top:50%;width:8px;height:8px;border:1px solid #ffffffaa;border-radius:50%;transform:translate(-50%,-50%)}
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#08130dcc,#08130df0);color:#fff;z-index:5}
+.card{width:min(440px,calc(100vw - 32px));padding:26px;background:#142b20;border:1px solid #ffffff30;border-radius:20px;box-shadow:0 20px 70px #0009}
+h1{margin:0 0 5px;font-size:34px;letter-spacing:-1px}.sub{color:#b7d4bd;margin:0 0 20px}
+button{border:0;border-radius:12px;padding:12px 18px;background:#9bd36a;color:#142315;font-weight:800;font-size:15px;cursor:pointer}
+button:hover{filter:brightness(1.08)}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+label{font-size:13px;color:#d8eadb}input[type=color]{width:42px;height:34px;border:0;background:none;cursor:pointer}
+#toast{position:absolute;top:82px;left:50%;transform:translateX(-50%);background:#172c20dd;padding:8px 14px;border-radius:20px;font-size:12px;opacity:0;transition:opacity .2s}
+#mobile{position:fixed;bottom:20px;right:16px;display:none;gap:10px;z-index:3}
+#mobile button{width:64px;height:64px;border-radius:50%;opacity:.78}
+@media(max-width:700px){#mobile{display:flex}#help{font-size:10px;max-width:210px}#info{max-width:220px;font-size:11px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div id="info" class="panel"><b>FOREST MONKEYS</b><br>Prototipo web · Bosque de entrenamiento<br><span id="status">Explora el bosque y prueba los impulsos.</span></div>
+ <div id="stats" class="panel">Velocidad: <b id="speed">0</b><br>Color: <b id="colorName">Verde</b></div>
+ <div id="help" class="panel">WASD: mover · Ratón: mirar<br>Clic izquierdo/derecho: impulsar manos<br>Espacio: salto auxiliar · C: cambiar cámara<br>Esc: liberar ratón</div>
+ <div id="crosshair"></div><div id="toast"></div>
+</div>
+<div id="mobile"><button id="jumpBtn">↑</button><button id="pushBtn">✊</button></div>
+<div id="menu">
+ <div class="card">
+  <h1>🐒 Forest Monkeys</h1>
+  <p class="sub">Un pequeño mundo 3D de saltos, trepadas y exploración.</p>
+  <p>Haz clic en jugar para entrar. En PC, usa WASD y el ratón. Mantén los clics para extender las manos e impulsarte al tocar superficies.</p>
+  <div class="row"><label for="fur">Color del personaje</label><input id="fur" type="color" value="#76c85a"><span id="furText">#76C85A</span></div>
+  <div class="row"><button id="play">JUGAR</button><button id="reset">Reiniciar</button></div>
+  <small style="color:#a9c4ad">Prototipo local para navegador. No incluye servidores multijugador.</small>
+ </div>
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
+const canvas=document.querySelector('#game');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9bc7d0);
+scene.fog=new THREE.Fog(0x9bc7d0,35,105);
+const camera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,.08,180);
+const hemi=new THREE.HemisphereLight(0xd8f2ff,0x35502a,2.0);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffefcf,2.1);sun.position.set(-18,32,12);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-45;sun.shadow.camera.right=45;sun.shadow.camera.top=45;sun.shadow.camera.bottom=-45;scene.add(sun);
+
+const mat=(color,rough=.9)=>new THREE.MeshStandardMaterial({color,roughness:rough});
+const grass=mat(0x477d3b), moss=mat(0x65964b), bark=mat(0x68432a), bark2=mat(0x8a5b35), stone=mat(0x68776a), leaf1=mat(0x286c3c),leaf2=mat(0x3e8748), pale=mat(0xd5c99c);
+const floor=new THREE.Mesh(new THREE.CylinderGeometry(42,42,1,64),grass);floor.position.y=-.55;floor.receiveShadow=true;scene.add(floor);
+function box(name,x,y,z,sx,sy,sz,m,rot=0){const o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.name=name;o.position.set(x,y,z);o.rotation.z=rot;o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function cylinder(name,x,y,z,rt,rb,h,m,seg=16){const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),m);o.name=name;o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function sphere(name,x,y,z,sx,sy,sz,m){const o=new THREE.Mesh(new THREE.SphereGeometry(1,18,14),m);o.name=name;o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+
+cylinder('Great stump',0,1.25,0,2.25,2.6,2.5,bark);
+cylinder('Cut top',0,2.53,0,2.3,2.3,.18,bark2,32);
+for(let i=0;i<8;i++){const a=i*Math.PI/4;cylinder('Bark ridge',Math.cos(a)*1.7,1.3,Math.sin(a)*1.7,.16,.23,2.1,bark2,8)}
+cylinder('Tree trunk',0,6,0,.78,1.05,7,bark);
+for(let i=0;i<4;i++){const a=i*Math.PI/2;const limb=cylinder('Branch',Math.cos(a)*1.3,7.2,Math.sin(a)*1.3,.24,.48,3,bark2,10);limb.rotation.z=Math.cos(a)*-.65;limb.rotation.x=Math.sin(a)*.65}
+sphere('Canopy A',0,10,0,5.2,4.1,5.1,leaf1);
+sphere('Canopy B',-3.1,9.1,1.5,3.2,2.7,3.2,leaf2);
+sphere('Canopy C',3.1,9.3,-1.2,3.5,2.8,3.5,leaf2);
+sphere('Canopy D',0,11.7,-2.1,3.2,2.8,3.2,leaf1);
+
+box('North wall',0,4,18,38,8,1,stone);
+box('South wall',0,4,-18,38,8,1,stone);
+box('East wall',18,4,0,1,8,38,stone);
+box('West wall',-18,4,0,1,8,38,stone);
+box('Slanted climb west',-8,2.3,5,5,.55,10,stone,-.36);
+box('Slanted climb east',8,2.3,5,5,.55,10,stone,.36);
+box('Low platform',-9,2.1,-7,5,.55,5,bark2);
+box('Middle platform',9,4.1,-7,5,.55,5,bark2);
+box('High platform',0,6.1,13,6,.55,4,bark2);
+box('Bridge',0,5.4,7,3,.35,7,bark2);
+for(let i=0;i<7;i++){const x=-14+i*4;box('Stepping stone',x,.45,-12+(i%2)*2,2.2,.5,2,stone)}
+
+for(let i=0;i<36;i++){
+ const a=i*2.399, r=23+(i%4)*3, x=Math.cos(a)*r,z=Math.sin(a)*r;
+ cylinder('Forest tree',x,3.2,z,.38,.62,6.4,bark,10);
+ sphere('Forest crown',x,7.4,z,2.6,2.5,2.6,i%2?leaf1:leaf2);
+}
+for(let i=0;i<24;i++){const a=i*2.4,r=6+(i%3)*3,x=Math.cos(a)*r,z=Math.sin(a)*r;sphere('Mossy rock',x,.3,z,.8,.55,.7,stone)}
+
+const player=new THREE.Group();scene.add(player);player.position.set(0,2.5,10);
+const bodyMat=new THREE.MeshStandardMaterial({color:0x76c85a,roughness:.86});
+const body=sphere('Monkey torso',0,0,0,.48,.62,.38,bodyMat);body.parent=player;body.position.set(0,0,0);
+const head=sphere('Monkey head',0,.72,0,.43,.43,.4,bodyMat);head.parent=player;head.position.set(0,.72,0);
+const faceMat=mat(0xe8d9ad), eyeMat=mat(0x151d18,.35);
+const muzzle=sphere('Muzzle',0,.61,-.34,.25,.17,.12,faceMat);muzzle.parent=player;muzzle.position.set(0,.61,-.34);
+for(const x of [-.16,.16]){const eye=sphere('Eye',x,.82,-.35,.055,.07,.035,eyeMat);eye.parent=player;eye.position.set(x,.82,-.35)}
+function limbMesh(){const g=new THREE.Group();const upper=sphere('arm',0,0,0,.19,.52,.19,bodyMat);upper.rotation.z=.15;g.add(upper);const palm=sphere('hand',0,-.48,0,.22,.2,.22,bodyMat);g.add(palm);return g}
+const leftArm=limbMesh(),rightArm=limbMesh();player.add(leftArm,rightArm);leftArm.position.set(-.48,.15,0);rightArm.position.set(.48,.15,0);
+const handTargets=[new THREE.Vector3(),new THREE.Vector3()];
+const handMeshes=[sphere('Left hand',0,0,0,.23,.2,.23,bodyMat),sphere('Right hand',0,0,0,.23,.2,.23,bodyMat)];
+handMeshes.forEach(h=>scene.add(h));
+const handPrev=[new THREE.Vector3(),new THREE.Vector3()];
+const handVelocity=[new THREE.Vector3(),new THREE.Vector3()];
+const handPushing=[false,false];
+const colliders=scene.children.filter(o=>o.isMesh && o!==body && o!==head && o!==muzzle && !o.name.includes('Eye'));
+const raycaster=new THREE.Raycaster();
+const clock=new THREE.Clock();
+let yaw=0,pitch=0,vel=new THREE.Vector3(),grounded=false,locked=false,third=false;
+const keys={};let colorLabel='Verde';
+function setColor(hex){bodyMat.color.set(hex);document.querySelector('#furText').textContent=hex.toUpperCase();colorLabel=hex.toUpperCase();document.querySelector('#colorName').textContent=colorLabel}
+document.querySelector('#fur').addEventListener('input',e=>setColor(e.target.value));
+document.querySelector('#play').onclick=()=>{document.querySelector('#menu').style.display='none';canvas.requestPointerLock?.()};
+document.querySelector('#reset').onclick=()=>{player.position.set(0,2.5,10);vel.set(0,0,0)};
+document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===canvas;document.querySelector('#status').textContent=locked?'¡A explorar!':'Haz clic en la escena para capturar el ratón.'});
+document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.25,Math.min(1.25,pitch))});
+document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyC')third=!third;if(e.code==='Space'&&!e.repeat){if(grounded)vel.y=7.2}});
+document.addEventListener('keyup',e=>keys[e.code]=false);
+document.addEventListener('mousedown',e=>{if(e.button===0)handPushing[0]=true;if(e.button===2)handPushing[1]=true});
+document.addEventListener('mouseup',e=>{if(e.button===0)handPushing[0]=false;if(e.button===2)handPushing[1]=false});
+document.addEventListener('contextmenu',e=>e.preventDefault());
+document.querySelector('#jumpBtn').ontouchstart=e=>{e.preventDefault();if(grounded)vel.y=7.2};
+document.querySelector('#pushBtn').ontouchstart=e=>{e.preventDefault();handPushing[0]=handPushing[1]=true};
+document.querySelector('#pushBtn').ontouchend=()=>handPushing[0]=handPushing[1]=false;
+
+function resolveBody(dt){
+ const origin=player.position.clone();const radius=.43;
+ const dirs=[new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)];
+ for(const d of dirs){const rc=new THREE.Raycaster(origin.clone().add(new THREE.Vector3(0,.15,0)),d,radius,radius+.18);const hits=rc.intersectObjects(colliders,false);if(hits.length&&hits[0].distance<radius+.08){player.position.addScaledVector(d,-(radius+.08-hits[0].distance));const vn=vel.dot(d);if(vn>0)vel.addScaledVector(d,-vn)}}
+ if(player.position.y<1.25){player.position.y=1.25;if(vel.y<0)vel.y=0;grounded=true}else grounded=false;
+}
+function updateHands(dt){
+ const forward=new THREE.Vector3(Math.sin(yaw),0,-Math.cos(yaw));
+ const right=new THREE.Vector3(Math.cos(yaw),0,Math.sin(yaw));
+ for(let i=0;i<2;i++){
+  const side=i===0?-1:1;
+  const target=player.position.clone().add(new THREE.Vector3(0,.35,0)).addScaledVector(forward,.95).addScaledVector(right,side*.55).add(new THREE.Vector3(0,-.35,0));
+  if(handPushing[i])target.addScaledVector(forward,.45).add(new THREE.Vector3(0,-.45,0));
+  const hand=handMeshes[i],from=hand.position.clone(),delta=target.clone().sub(from);
+  const distance=delta.length();
+  let blocked=false;
+  if(distance>.001){
+   raycaster.set(from,delta.clone().normalize());raycaster.far=distance+.23;
+   const hits=raycaster.intersectObjects(colliders,false);
+   if(hits.length){const hit=hits[0];blocked=true;hand.position.copy(hit.point).addScaledVector(hit.face.normal,.25);
+    if(handPushing[i]){
+      const movement=hand.position.clone().sub(handPrev[i]).multiplyScalar(1/Math.max(dt,.001));
+      const push=movement.multiplyScalar(-.085);push.y=Math.min(push.y,4.5);
+      vel.add(push).clampLength(0,13);
+    }
+   }
+  }
+  if(!blocked)hand.position.lerp(target,Math.min(1,dt*15));
+  handPrev[i].copy(hand.position);
+  const arm=i===0?leftArm:rightArm;arm.position.copy(player.position).add(new THREE.Vector3(side*.38,.12,0));
+  const midpoint=player.position.clone().add(hand.position).multiplyScalar(.5);arm.position.copy(midpoint);
+  arm.lookAt(hand.position);arm.scale.set(1,Math.max(.5,player.position.distanceTo(hand.position)*.72),1);
+ }
+}
+function animate(){
+ requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.035);
+ const forward=new THREE.Vector3(Math.sin(yaw),0,-Math.cos(yaw));
+ const right=new THREE.Vector3(Math.cos(yaw),0,Math.sin(yaw));
+ const move=new THREE.Vector3();
+ if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);
+ if(move.lengthSq()>0)move.normalize();
+ vel.x+=(move.x*5.0-vel.x*.9)*dt;
+ vel.z+=(move.z*5.0-vel.z*.9)*dt;
+ vel.y-=18*dt;
+ player.position.addScaledVector(vel,dt);
+ resolveBody(dt);
+ updateHands(dt);
+ player.rotation.y=yaw;
+ const headPos=player.position.clone().add(new THREE.Vector3(0,.85,0));
+ if(third){
+  const offset=new THREE.Vector3(Math.sin(yaw)*4,2.0,Math.cos(yaw)*4);
+  camera.position.copy(headPos).add(offset);camera.lookAt(headPos);
+ }else{
+  camera.position.copy(headPos);
+  camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);
+ }
+ document.querySelector('#speed').textContent=vel.length().toFixed(1);
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+canvas.addEventListener('click',()=>{if(document.querySelector('#menu').style.display==='none'&&!locked)canvas.requestPointerLock?.()});
+</script>
+</body>
+</html>
